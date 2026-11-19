@@ -13,6 +13,7 @@ interface ServerRoom {
   users: Map<string, RoomUser>; // socketId -> RoomUser
   createdAt: number;
   sharingUser: string | null; // socketId of whoever is screen-sharing
+  hostSocketId: string | null; // first user to join becomes host
   disconnectTimers: Map<string, NodeJS.Timeout>; // socketId -> grace period timer
 }
 
@@ -38,6 +39,7 @@ function getOrCreateRoom(roomId: string): ServerRoom {
       users: new Map(),
       createdAt: Date.now(),
       sharingUser: null,
+      hostSocketId: null,
       disconnectTimers: new Map(),
     };
     rooms.set(roomId, room);
@@ -126,15 +128,21 @@ export function registerRoomHandlers(io: SocketServer): void {
       socketToRoom.set(socket.id, roomId);
       socket.join(roomId);
 
+      // First user to join becomes the host
+      if (!room.hostSocketId) {
+        room.hostSocketId = socket.id;
+      }
+
       // Determine polite role: first user is impolite, second is polite
       const polite = room.users.size === 2;
+      const isHost = room.hostSocketId === socket.id;
 
       // Send room state to the joining user
       const existingUsers = Array.from(room.users.values())
         .filter((u) => u.socketId !== socket.id)
         .map((u) => ({ socketId: u.socketId, displayName: u.displayName }));
 
-      socket.emit("room-joined", { users: existingUsers, polite });
+      socket.emit("room-joined", { users: existingUsers, polite, isHost });
 
       // Notify other users
       socket.to(roomId).emit("user-joined", {
@@ -191,7 +199,7 @@ export function registerRoomHandlers(io: SocketServer): void {
     });
 
     // --- Screen Sharing ---
-    socket.on("share-started", ({ roomId, mids }) => {
+    socket.on("share-started", ({ roomId, mids, streamId }) => {
       const room = rooms.get(roomId);
       if (!room) return;
       const user = room.users.get(socket.id);
@@ -202,6 +210,7 @@ export function registerRoomHandlers(io: SocketServer): void {
         socketId: socket.id,
         displayName: user.displayName,
         mids,
+        streamId,
       });
     });
 
@@ -213,6 +222,35 @@ export function registerRoomHandlers(io: SocketServer): void {
         room.sharingUser = null;
       }
       socket.to(roomId).emit("share-stopped", { socketId: socket.id });
+    });
+
+    // --- Kick ---
+    socket.on("kick-user", ({ roomId }) => {
+      const room = rooms.get(roomId);
+      if (!room) return;
+      if (room.hostSocketId !== socket.id) return; // only host can kick
+
+      // Find the other user
+      for (const [sid] of room.users) {
+        if (sid !== socket.id) {
+          // Notify the kicked user
+          io.to(sid).emit("kicked");
+          // Remove them from the socket room
+          const kickedSocket = io.sockets.sockets.get(sid);
+          if (kickedSocket) {
+            kickedSocket.leave(roomId);
+          }
+          // Clear any grace period timer
+          const timer = room.disconnectTimers.get(sid);
+          if (timer) {
+            clearTimeout(timer);
+            room.disconnectTimers.delete(sid);
+          }
+          removeUserFromRoom(io, sid, roomId, false);
+          console.log(`[room] host ${socket.id} kicked ${sid} from ${roomId}`);
+          break;
+        }
+      }
     });
 
     // --- Disconnect (grace period) ---

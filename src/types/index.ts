@@ -35,6 +35,7 @@ export interface ChatMessagePayload {
 export interface ShareStartedPayload {
   roomId: string;
   mids?: string[];
+  streamId?: string;
 }
 
 // --- Server -> Client events ---
@@ -52,6 +53,7 @@ export interface ServerToClientEvents {
   "room-joined": (data: {
     users: Array<{ socketId: string; displayName: string }>;
     polite: boolean;
+    isHost: boolean;
   }) => void;
   "receive-offer": (data: {
     description: RTCSessionDescriptionInit;
@@ -67,8 +69,10 @@ export interface ServerToClientEvents {
     socketId: string;
     displayName: string;
     mids?: string[];
+    streamId?: string;
   }) => void;
   "share-stopped": (data: { socketId: string }) => void;
+  "kicked": () => void;
 }
 
 // --- Client -> Server events ---
@@ -82,4 +86,5 @@ export interface ClientToServerEvents {
   "chat-message": (payload: ChatMessagePayload) => void;
   "share-started": (payload: ShareStartedPayload) => void;
   "share-stopped": (payload: { roomId: string }) => void;
+  "kick-user": (payload: { roomId: string }) => void;
 }

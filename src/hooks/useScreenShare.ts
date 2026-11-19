@@ -101,7 +101,7 @@ export function useScreenShare({
       // then emit with whatever we have. The receiver also uses heuristics as fallback.
       setTimeout(() => {
         // Re-read mids in case they got assigned during negotiation
-        socket.emit("share-started", { roomId, mids });
+        socket.emit("share-started", { roomId, mids, streamId: stream.id });
       }, 500);
 
       console.log("[screen] started sharing, audio:", hasAudio, "mids:", mids);

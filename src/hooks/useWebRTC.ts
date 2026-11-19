@@ -49,6 +49,9 @@ export function useWebRTC({
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const remoteScreenStreamRef = useRef<MediaStream | null>(null);
   const remoteWebcamStreamIdRef = useRef<string | null>(null);
+  const remoteScreenStreamIdRef = useRef<string | null>(null);
+  // Map track IDs to their source stream IDs for reclassification
+  const trackStreamMapRef = useRef<Map<string, string>>(new Map());
 
   // --- Create PeerConnection and wire up signaling ---
   useEffect(() => {
@@ -120,17 +123,35 @@ export function useWebRTC({
     pc.ontrack = (event) => {
       const track = event.track;
       const incomingStream = event.streams[0];
+      const streamId = incomingStream?.id ?? null;
+      const mid = event.transceiver?.mid;
 
-      // Identify screen tracks by stream: webcam and screen share
-      // tracks arrive on different MediaStreams. The first stream we
-      // see is the webcam; any later stream is a screen share.
+      // Record track→stream mapping for reclassification when
+      // share-started signaling arrives after ontrack
+      if (streamId) {
+        trackStreamMapRef.current.set(track.id, streamId);
+      }
+
+      // Classify: is this a screen share track?
       let isScreen = false;
-      if (incomingStream) {
-        if (!remoteWebcamStreamIdRef.current) {
-          remoteWebcamStreamIdRef.current = incomingStream.id;
-        } else if (incomingStream.id !== remoteWebcamStreamIdRef.current) {
+      if (streamId) {
+        if (remoteScreenStreamIdRef.current && streamId === remoteScreenStreamIdRef.current) {
+          // Known screen stream ID from share-started signaling
           isScreen = true;
+        } else if (mid && screenMidsRef.current.has(mid)) {
+          // Transceiver mid matches known screen mid
+          isScreen = true;
+          remoteScreenStreamIdRef.current = streamId;
+        } else if (remoteWebcamStreamIdRef.current && streamId !== remoteWebcamStreamIdRef.current) {
+          // Different stream from established webcam — treat as screen
+          isScreen = true;
+          remoteScreenStreamIdRef.current = streamId;
         }
+      }
+
+      // Track the webcam stream ID (only for non-screen tracks)
+      if (!isScreen && streamId && !remoteWebcamStreamIdRef.current) {
+        remoteWebcamStreamIdRef.current = streamId;
       }
 
       if (isScreen) {
@@ -145,11 +166,13 @@ export function useWebRTC({
       }
 
       track.onended = () => {
+        trackStreamMapRef.current.delete(track.id);
         if (isScreen && remoteScreenStreamRef.current) {
           remoteScreenStreamRef.current.removeTrack(track);
           const remaining = remoteScreenStreamRef.current.getTracks();
           if (remaining.length === 0) {
             remoteScreenStreamRef.current = null;
+            remoteScreenStreamIdRef.current = null;
             setRemoteScreenStream(null);
           } else {
             setRemoteScreenStream(new MediaStream(remaining));
@@ -184,14 +207,49 @@ export function useWebRTC({
       handleIceCandidate(candidate);
     }
 
-    function onShareStarted({ mids }: { socketId: string; displayName: string; mids?: string[] }) {
+    function onShareStarted({ mids, streamId }: { socketId: string; displayName: string; mids?: string[]; streamId?: string }) {
       if (mids) {
         screenMidsRef.current = new Set(mids);
+      }
+      if (streamId) {
+        remoteScreenStreamIdRef.current = streamId;
+
+        // Reclassify: if screen share tracks arrived before this signal
+        // and were placed in the webcam bucket, move them now.
+        if (remoteWebcamStreamIdRef.current === streamId && remoteStreamRef.current) {
+          const webcam = remoteStreamRef.current;
+          const tracksToMove = webcam.getTracks().filter(
+            (t) => trackStreamMapRef.current.get(t.id) === streamId
+          );
+
+          if (tracksToMove.length > 0) {
+            if (!remoteScreenStreamRef.current) {
+              remoteScreenStreamRef.current = new MediaStream();
+            }
+            for (const t of tracksToMove) {
+              webcam.removeTrack(t);
+              remoteScreenStreamRef.current.addTrack(t);
+            }
+            setRemoteStream(new MediaStream(webcam.getTracks()));
+            setRemoteScreenStream(new MediaStream(remoteScreenStreamRef.current.getTracks()));
+
+            // Fix webcam stream ID — find it from remaining tracks
+            remoteWebcamStreamIdRef.current = null;
+            for (const t of webcam.getTracks()) {
+              const sid = trackStreamMapRef.current.get(t.id);
+              if (sid) {
+                remoteWebcamStreamIdRef.current = sid;
+                break;
+              }
+            }
+          }
+        }
       }
     }
 
     function onShareStopped() {
       screenMidsRef.current.clear();
+      remoteScreenStreamIdRef.current = null;
       remoteScreenStreamRef.current = null;
       setRemoteScreenStream(null);
     }
@@ -310,6 +368,8 @@ export function useWebRTC({
       remoteStreamRef.current = null;
       remoteScreenStreamRef.current = null;
       remoteWebcamStreamIdRef.current = null;
+      remoteScreenStreamIdRef.current = null;
+      trackStreamMapRef.current.clear();
       setRemoteStream(null);
       setRemoteScreenStream(null);
       setConnectionState("closed");
