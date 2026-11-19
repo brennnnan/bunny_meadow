@@ -30,6 +30,8 @@ interface WebcamPanelProps {
   remoteName: string | null;
   isLocalVideoEnabled: boolean;
   partnerDisconnected: boolean;
+  isHost: boolean;
+  onKick: () => void;
 }
 
 export default function WebcamPanel({
@@ -39,8 +41,11 @@ export default function WebcamPanel({
   remoteName,
   isLocalVideoEnabled,
   partnerDisconnected,
+  isHost,
+  onKick,
 }: WebcamPanelProps) {
   const [aspect, setAspect] = useState<AspectMode>("square");
+  const [remoteVolume, setRemoteVolume] = useState(1);
   const icon = modeIcon[aspect];
 
   return (
@@ -71,7 +76,21 @@ export default function WebcamPanel({
               stream={remoteStream}
               displayName={remoteName}
               isLocal={false}
+              volume={remoteVolume}
+              onVolumeChange={setRemoteVolume}
             />
+            {isHost && (
+              <button
+                onClick={onKick}
+                className="absolute top-1 right-1 w-6 h-6 flex items-center justify-center rounded-full bg-black/60 hover:bg-red-600 text-white/70 hover:text-white transition-colors z-10"
+                title="Remove from room"
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                </svg>
+              </button>
+            )}
             {partnerDisconnected && (
               <div className="absolute inset-0 flex items-center justify-center rounded-lg bg-black/75">
                 <div className="text-center">

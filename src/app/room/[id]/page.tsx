@@ -37,6 +37,9 @@ export default function RoomPage() {
   const [permissionError, setPermissionError] = useState<string | null>(null);
   const [remoteSharerName, setRemoteSharerName] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [isHost, setIsHost] = useState(false);
+  const [kicked, setKicked] = useState(false);
+  const [screenVolume, setScreenVolume] = useState(1);
 
   // --- Refs ---
   const sharedScreenRef = useRef<SharedScreenHandle>(null);
@@ -174,9 +177,10 @@ export default function RoomPage() {
 
   // --- Socket event listeners for room state ---
   useEffect(() => {
-    function onRoomJoined(data: { users: PeerInfo[]; polite: boolean }) {
+    function onRoomJoined(data: { users: PeerInfo[]; polite: boolean; isHost: boolean }) {
       setJoined(true);
       setPolite(data.polite);
+      setIsHost(data.isHost);
       if (data.users.length > 0) {
         setPartner(data.users[0]);
       }
@@ -214,12 +218,19 @@ export default function RoomPage() {
       setRemoteSharerName(null);
     }
 
+    function onKicked() {
+      setKicked(true);
+      stopMedia();
+      socket.disconnect();
+    }
+
     socket.on("room-joined", onRoomJoined);
     socket.on("room-full", onRoomFull);
     socket.on("user-joined", onUserJoined);
     socket.on("user-left", onUserLeft);
     socket.on("share-started", onShareStarted);
     socket.on("share-stopped", onShareStopped);
+    socket.on("kicked", onKicked);
 
     return () => {
       socket.off("room-joined", onRoomJoined);
@@ -228,6 +239,7 @@ export default function RoomPage() {
       socket.off("user-left", onUserLeft);
       socket.off("share-started", onShareStarted);
       socket.off("share-stopped", onShareStopped);
+      socket.off("kicked", onKicked);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [socket, addToast]);
@@ -268,6 +280,10 @@ export default function RoomPage() {
     setTimeout(() => setCopied(false), 2000);
   }
 
+  function handleKick() {
+    socket.emit("kick-user", { roomId });
+  }
+
   function handleLeave() {
     stopMedia();
     socket.emit("leave-room", { roomId });
@@ -284,6 +300,26 @@ export default function RoomPage() {
         </h2>
         <p className="text-secondary text-sm">
           This room already has 2 people in it.
+        </p>
+        <button
+          onClick={() => router.push("/")}
+          className="btn-ghost rounded-lg px-6 py-2.5 text-sm font-medium"
+        >
+          Back to Home
+        </button>
+      </main>
+    );
+  }
+
+  // --- Kicked ---
+  if (kicked) {
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center gap-5 px-4">
+        <h2 className="text-2xl font-bold" style={{ color: "var(--danger)" }}>
+          Removed from Room
+        </h2>
+        <p className="text-secondary text-sm">
+          You were removed from the room by the host.
         </p>
         <button
           onClick={() => router.push("/")}
@@ -351,6 +387,8 @@ export default function RoomPage() {
             stream={displayedScreenStream}
             sharerName={sharerName}
             isLocalSharing={isLocalSharing}
+            volume={screenVolume}
+            onVolumeChange={setScreenVolume}
           />
         </div>
 
@@ -363,6 +401,8 @@ export default function RoomPage() {
             remoteName={partner?.displayName ?? null}
             isLocalVideoEnabled={isVideoEnabled}
             partnerDisconnected={partnerDisconnected}
+            isHost={isHost}
+            onKick={handleKick}
           />
         </div>
 

@@ -10,19 +10,29 @@ interface SharedScreenProps {
   stream: MediaStream | null;
   sharerName: string | null;
   isLocalSharing: boolean;
+  volume?: number;
+  onVolumeChange?: (v: number) => void;
 }
 
 const SharedScreen = forwardRef<SharedScreenHandle, SharedScreenProps>(
-  function SharedScreen({ stream, sharerName, isLocalSharing }, ref) {
+  function SharedScreen({ stream, sharerName, isLocalSharing, volume = 1, onVolumeChange }, ref) {
     const videoRef = useRef<HTMLVideoElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const [isFullscreen, setIsFullscreen] = useState(false);
+    const [prevVolume, setPrevVolume] = useState(1);
 
     useEffect(() => {
       const video = videoRef.current;
       if (!video) return;
       video.srcObject = stream ?? null;
     }, [stream]);
+
+    // Sync volume prop to <video> element
+    useEffect(() => {
+      const video = videoRef.current;
+      if (!video || isLocalSharing) return;
+      video.volume = volume;
+    }, [volume, isLocalSharing]);
 
     useEffect(() => {
       function onFullscreenChange() {
@@ -44,6 +54,18 @@ const SharedScreen = forwardRef<SharedScreenHandle, SharedScreenProps>(
 
     // Expose toggleFullscreen to parent
     useImperativeHandle(ref, () => ({ toggleFullscreen }), [toggleFullscreen]);
+
+    const isMuted = volume === 0;
+
+    function handleMuteToggle() {
+      if (!onVolumeChange) return;
+      if (isMuted) {
+        onVolumeChange(prevVolume > 0 ? prevVolume : 1);
+      } else {
+        setPrevVolume(volume);
+        onVolumeChange(0);
+      }
+    }
 
     // --- No one sharing ---
     if (!stream || !sharerName) {
@@ -97,6 +119,38 @@ const SharedScreen = forwardRef<SharedScreenHandle, SharedScreenProps>(
           <span className="inline-block w-2 h-2 rounded-full animate-pulse" style={{ backgroundColor: "var(--danger)" }} />
           {isLocalSharing ? "You are sharing" : `${sharerName} is sharing`}
         </div>
+
+        {/* Volume slider (remote screen shares only) */}
+        {!isLocalSharing && onVolumeChange && (
+          <div className="absolute bottom-2 left-2 flex items-center gap-1.5 px-2 py-1.5 rounded opacity-0 group-hover:opacity-100 transition-opacity z-10" style={{ backgroundColor: "rgba(0,0,0,0.6)" }}>
+            <button
+              onClick={handleMuteToggle}
+              className="shrink-0 text-white/80 hover:text-white"
+              title={isMuted ? "Unmute" : "Mute"}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                {isMuted ? (
+                  <line x1="23" y1="9" x2="17" y2="15" />
+                ) : (
+                  <>
+                    <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                    {volume > 0.5 && <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />}
+                  </>
+                )}
+              </svg>
+            </button>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={volume}
+              onChange={(e) => onVolumeChange(parseFloat(e.target.value))}
+              className="w-20 h-1 accent-white cursor-pointer"
+            />
+          </div>
+        )}
 
         {/* Fullscreen toggle */}
         <button
