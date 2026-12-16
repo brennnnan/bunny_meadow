@@ -25,6 +25,8 @@ src/components/
   ├─ WebcamPanel.tsx     Local + remote webcam feeds (host can kick)
   ├─ WebcamFeed.tsx      Single video element with name overlay
   ├─ SharedScreen.tsx    Screen share display area
+  ├─ VolumeSlider.tsx    Reusable mute toggle + volume range slider
+  ├─ AspectToggle.tsx    Webcam aspect ratio toggle (square/portrait/landscape)
   ├─ TextChat.tsx        Chat sidebar
   ├─ Toast.tsx           Toast notifications
   └─ PermissionError.tsx Camera/mic permission error screen
